@@ -65,16 +65,18 @@ ax2.set_ylabel("Total exposure (years)")
 ax1.set_title("Exposure-weighted average claims by BonusMalus")
 plt.show()
 
-# %%
-categoricals = ["VehBrand", "VehGas", "Region", "Area", "DrivAge", "VehAge", "VehPower"]
+# %% Base Model
+categoricals = ["VehBrand", "VehGas", "Region", "Area", "DrivAge", "VehAge", "VehPower"]#list of features selected
 
-predictors = categoricals + ["BonusMalus", "Density"]
-glm_categorizer = Categorizer(columns=categoricals)
+predictors = categoricals + ["BonusMalus", "Density"] #numerical features + categorical features
+glm_categorizer = Categorizer(columns=categoricals) 
+#Not required: Categorizer (from dask_ml) changes these columns to the pandas category dtype, for example Area with categories
 
-X_train_t = glm_categorizer.fit_transform(df[predictors].iloc[train])
-X_test_t = glm_categorizer.transform(df[predictors].iloc[test])
+X_train_t = glm_categorizer.fit_transform(df[predictors].iloc[train]) # learns categories on TRAIN
+X_test_t = glm_categorizer.transform(df[predictors].iloc[test]) # fit categories on TEST
 y_train_t, y_test_t = y.iloc[train], y.iloc[test]
 w_train_t, w_test_t = weight[train], weight[test]
+#now x, y, w are all prepared
 
 TweedieDist = TweedieDistribution(1.5)
 t_glm1 = GeneralizedLinearRegressor(family=TweedieDist, l1_ratio=1, fit_intercept=True)
@@ -142,7 +144,9 @@ model_pipeline
 # let's check that the transforms worked
 model_pipeline[:-1].fit_transform(df_train)
 
-model_pipeline.fit(df_train, y_train_t, estimator__sample_weight=w_train_t)
+model_pipeline.fit(df_train, y_train_t, estimator__sample_weight=w_train_t) #input is df_train pipeline does its own preprocessing.
+#Preprocessor: fit_transform(df_train). This learns the scaler means, the knot positions and the category lists from train only.
+#GLM: fit(transformed X, y, weight).
 
 pd.DataFrame(
     {
@@ -197,6 +201,7 @@ model_pipeline = Pipeline(
 )
 
 model_pipeline.fit(X_train_t, y_train_t, estimate__sample_weight=w_train_t)
+#LightGBM natively handles category columns: no one-hot encoding and no scaling needed
 df_test["pp_t_lgbm"] = model_pipeline.predict(X_test_t)
 df_train["pp_t_lgbm"] = model_pipeline.predict(X_train_t)
 print(
@@ -262,7 +267,7 @@ cv = GridSearchCV(
     model_pipeline,
     param_grid,
     cv=5,
-    scoring=make_scorer(mean_tweedie_deviance, power=1.5),
+    scoring=make_scorer(mean_tweedie_deviance, power=1.5, greater_is_better=False),
     verbose=1,
 )
 cv.fit(X_train_t, y_train_t, estimate__sample_weight=w_train_t)
